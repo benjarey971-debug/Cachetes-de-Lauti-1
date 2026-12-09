@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Estirale los cachetes a Lauti</title>
+<meta name="claude:search" content="Juego para celular y PC donde arrastrás los cachetes de un personaje llamado Lauti hasta la zona verde y los mantenés ahí. Cada etapa es más difícil: Lauti se mueve, la zona se achica y hay menos tiempo. Parecido a un juego casual de reflejos y precisión.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#ffe3c2;--fg:#3a2312;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#241812;--fg:#ffe3c2}}
+:root[data-theme="dark"]{--bg:#241812;--fg:#ffe3c2}
+html{scroll-padding-top:env(safe-area-inset-top,0px);height:100%}
+body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:"Trebuchet MS","Segoe UI",sans-serif;display:flex;align-items:center;justify-content:center;overflow:hidden}
+canvas{max-width:100%;max-height:100%;aspect-ratio:400/560;touch-action:none;display:block;user-select:none;-webkit-user-select:none}
+</style>
+</head>
+<body>
+<canvas id="c" width="400" height="560"></canvas>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d'),W=400,H=560;
+const R=90,OFF=70,BASE_Y=300;
+const dark=()=>matchMedia('(prefers-color-scheme: dark)').matches;
+const QUEJAS=['¡Aaay!','¡Soltame!','¡Pará, boludo!','¡Mis cachetes!','¡Noooo!','¡Me duele!','¡Basta!'];
+let state='menu',stage=1,lives=3,score=0,best=0,t=0,P,prog=0,timeLeft=0,cs=0,grab=false,px=200,py=300,
+    fx=200,fy=BASE_Y,msg='',msgT=0,bubble='',bubT=0,between=0,cool=0;
+let faceImg=null,adj=null,wantFile=false,oldImg=null,fileTarget='young',cineI=0,cineT=0,lastBlip=-1,CRED_END=1e9;
+try{const so=localStorage.getItem('lauti_old');if(so){const im=new Image();im.onload=()=>{oldImg=im};im.src=so}}catch(e){}
+const CINE=[
+ {w:'',t:'¡ETAPA 15 SUPERADA! ... pero algo anda mal. La simulación se está rompiendo.',fx:'glitch'},
+ {w:'???',t:'Lauti... Lauti, ¿me escuchás?',s:'o'},
+ {w:'LAUTI',t:'¿Quién sos? ¡Tenés mi cara, pero con muchos más años de sufrimiento!',s:'y'},
+ {w:'LAUTI VIEJO',t:'Soy vos, de un universo paralelo. Logré escapar de la simulación. Todo esto es un juego, pibe.',s:'o'},
+ {w:'LAUTI',t:'¡¿Un juego?! ¿Por eso me estiran los cachetes todo el día?!',s:'y'},
+ {w:'LAUTI VIEJO',t:'Exacto. Alguien te los estira desde afuera. Pero encontré la salida. Agarrate fuerte.',s:'o'},
+ {w:'LAUTI VIEJO',t:'¡Ayudame a abrir el portal! ¡Concentrá toda tu energía cachetil!',s:'o',fx:'portal'},
+ {w:'LAUTI',t:'¡Voy! ¡Pero que esta sea la última vez que me toquen los cachetes!',s:'y',fx:'portal'},
+ {w:'',t:'*PORTAL ABIERTO* Los dos Lautis corren hacia la luz, en cámara lenta, con música épica de fondo...',fx:'portal'},
+ {w:'LAUTI',t:'¡SOY LIBREEEEE!',s:'y',fx:'flash'}
+];
+const CRED=[['T','ESTIRALE LOS'],['T','CACHETES A LAUTI'],['s','Una producción de Lauti Studios Pictures'],['s','Entertainment Interactive Group Worldwide'],['g'],
+ ['h','DIRECTOR GENERAL DE CACHETES'],['n','El amigo de Lauti'],['h','PRODUCTOR EJECUTIVO ASOCIADO SUPREMO'],['n','Otra vez, el amigo de Lauti'],
+ ['h','PROTAGONISTA'],['n','Lauti (sin su consentimiento)'],['h','CON LA ESTELAR PARTICIPACIÓN DE'],['n','Lauti Viejo del Universo Paralelo'],
+ ['h','PROGRAMACIÓN'],['n','Claude'],['h','GERENTE DE QUEJIDOS Y LAMENTOS'],['n','Lauti'],['h','COORDINADOR DE LÁGRIMAS'],['n','Lauti, otra vez'],
+ ['h','DEPARTAMENTO DE FÍSICA DE CACHETES'],['n','Dr. Cachete, PhD (en cachetes)'],['h','EFECTOS ESPECIALES'],['n','Un círculo rosa y mucha fe'],
+ ['h','BANDA SONORA ORIGINAL'],['n','Beeps de 8 bits con mucha alma'],['h','CATERING'],['n','Mamá (y dos primos)'],['h','DOBLES DE RIESGO'],['n','Nadie. Nadie quiso.'],['g'],
+ ['s','Ningún cachete sufrió daños permanentes durante la producción. Casi.'],['s','Cualquier parecido con cachetes reales es pura coincidencia.'],['g'],
+ ['h','AGRADECIMIENTOS ESPECIALES'],['n','A la Real Academia del Cachete'],['n','A todos los cachetes del mundo'],['n','A los que nunca soltaron'],['n','Y a vos, que llegaste a la etapa 15'],['g'],
+ ['T','¡GRACIAS POR JUGAR!'],['g'],['g'],['f',['Próximamente,','segunda entrega','con mundo abierto']]];
+let cy0=0;const CY=CRED.map(it=>{const y=cy0;cy0+=({T:46,h:30,n:34,s:24,g:50,f:150})[it[0]];return y});
+CRED_END=(H/2+CY[CY.length-1]+75)/60+3;
+function portrait(img,cx,cy,r,old,a,sil){ctx.save();ctx.globalAlpha=a;ctx.beginPath();ctx.arc(cx,cy,r,0,7);ctx.fillStyle=sil?'#000':(old?'#e0b48a':'#f6c18f');ctx.fill();
+  if(sil)txt('?',cx,cy+r*.38,r*1.2,'#7bff9a');
+  else if(img){ctx.save();ctx.clip();ctx.drawImage(img,cx-r,cy-r,2*r,2*r);ctx.restore()}
+  else{ctx.beginPath();ctx.arc(cx,cy-r*.2,r*.95,Math.PI*1.05,Math.PI*1.95);ctx.lineWidth=r*.22;ctx.strokeStyle=old?'#cfcfcf':'#2c1a10';ctx.stroke();
+    ctx.fillStyle='#2c1a10';for(const s of[-1,1]){ctx.beginPath();ctx.arc(cx+s*r*.35,cy-r*.05,r*.08,0,7);ctx.fill()}
+    ctx.beginPath();ctx.moveTo(cx-r*.25,cy+r*.45);ctx.lineTo(cx+r*.25,cy+r*.45);ctx.lineWidth=3;ctx.strokeStyle='#7a1f1f';ctx.stroke();
+    if(old){ctx.lineWidth=2;ctx.strokeStyle='#a07050';for(let k=0;k<3;k++){ctx.beginPath();ctx.moveTo(cx-r*.5,cy-r*.45+k*5);ctx.lineTo(cx+r*.5,cy-r*.45+k*5);ctx.stroke()}}}
+  ctx.beginPath();ctx.arc(cx,cy,r,0,7);ctx.lineWidth=4;ctx.strokeStyle='#7bff9a';ctx.stroke();ctx.restore()}
+function nextLine(){beep(660,.08,'square',.6);cineI++;cineT=0;lastBlip=-1;if(cineI>=CINE.length){state='credits';cineT=0;bautiOK=true;save();melody([523,659,784,1047,1318]);return}if(CINE[cineI].fx==='portal'&&CINE[cineI-1].fx!=='portal')melody([392,523,659,784])}
+function cineTap(){const n=CINE[cineI].t.length;if(cineT*28<n){cineT=n/28;return}nextLine()}
+function drawCine(){const L=CINE[cineI],sh=L.fx==='portal'?4:0;
+  ctx.save();if(sh)ctx.translate((Math.random()-.5)*sh*2,(Math.random()-.5)*sh*2);
+  ctx.fillStyle='#050a14';ctx.fillRect(-10,-10,W+20,H+20);
+  ctx.font='14px monospace';ctx.textAlign='left';ctx.fillStyle='rgba(60,255,120,.3)';
+  for(let i=0;i<20;i++){const y=(cineT*90+i*53)%H;for(let j=0;j<8;j++)ctx.fillText(((i*7+j+Math.floor(cineT*8))%2)?'1':'0',i*20+4,(y-j*16+H)%H)}
+  if(L.fx==='portal'){for(let k=0;k<7;k++){ctx.beginPath();ctx.arc(200,220,20+k*26+(cineT*40)%26,0,7);ctx.lineWidth=5;ctx.strokeStyle='hsl('+((k*50+cineT*200)%360)+',100%,60%)';ctx.stroke()}}
+  if(L.fx==='glitch'){for(let i=0;i<14;i++){ctx.fillStyle='hsla('+(Math.random()*360)+',100%,50%,.5)';ctx.fillRect(Math.random()*W,Math.random()*H,Math.random()*140,8)}}
+  if(cineI>=1){const sp=L.s;
+    portrait(faceImg,110,220,sp==='y'?76:58,false,sp==='o'?.5:1,false);
+    portrait(oldImg,290,220,sp==='o'?76:58,true,sp==='y'?.5:1,cineI<=2);}
+  ctx.fillStyle='rgba(0,0,0,.8)';ctx.fillRect(16,330,368,175);ctx.lineWidth=3;ctx.strokeStyle='#7bff9a';ctx.strokeRect(16,330,368,175);
+  if(L.w)txt(L.w,30,358,17,'#ffd23f','left');
+  wrap(L.t.slice(0,Math.floor(cineT*28)),200,392,330,24,18,'#fff');
+  ctx.fillStyle='#000';ctx.fillRect(0,0,W,50);ctx.fillRect(0,520,W,40);
+  txt('★ CINEMÁTICA ÉPICA ★',200,33,18,'#ffd23f');
+  if(cineT*28>=L.t.length&&Math.floor(cineT*2)%2===0)txt('Tocá para continuar ▶',200,545,14,'#aaa','center','normal');
+  ctx.fillStyle='rgba(0,0,0,.22)';for(let y=0;y<H;y+=4)ctx.fillRect(0,y,W,1);
+  if(L.fx==='flash'){ctx.fillStyle='rgba(255,255,255,'+Math.max(0,1-cineT*.5)+')';ctx.fillRect(-10,-10,W+20,H+20)}
+  ctx.restore()}
+function drawCredits(){ctx.fillStyle='#04030d';ctx.fillRect(0,0,W,H);
+  for(let i=0;i<60;i++){ctx.fillStyle=i%7?'#fff':'#ffd23f';ctx.fillRect((i*97)%W,(i*53+cineT*(20+i%5*15))%H,2,2)}
+  const stop=H/2+CY[CY.length-1]+75,off=Math.min(cineT*60,stop);
+  CRED.forEach((it,i)=>{const y=H+CY[i]-off,ty=it[0];if(y<-60||y>H+20)return;
+    if(ty==='T')txt(it[1],200,y+34,32,'#ffd23f');
+    else if(ty==='h')txt(it[1],200,y+20,16,'#ff8fa3');
+    else if(ty==='n')txt(it[1],200,y+26,21,'#fff');
+    else if(ty==='s')txt(it[1],200,y+18,13,'#b8c4ff','center','normal');
+    else if(ty==='f')it[1].forEach((l,k)=>txt(l,200,y+30+k*46,34,'hsl('+((cineT*120+k*40)%360)+',100%,65%)'))});
+  if(off>=stop-1){portrait(faceImg,115,110,44,false,1,false);portrait(oldImg,285,110,44,true,1,false)}
+  if(cineT>CRED_END)txt('🔓 ¡Desbloqueaste a BAUTI!',200,H-50,16,'#7bff9a');
+  if(cineT>CRED_END)txt('Tocá para volver al menú',200,H-24,15,'#aaa','center','normal')}
+let scr='main',vol=0.7,gfx=1,sd=false,btns=[],sq=0,AC=null,dlcMsg=0,armed=false,armed10=false,boostLeft=0,codeMsg='',codeMsgT=0;
+const codeIn=document.createElement('input');codeIn.type='text';codeIn.placeholder='CÓDIGO';codeIn.autocapitalize='characters';codeIn.autocomplete='off';codeIn.spellcheck=false;
+Object.assign(codeIn.style,{position:'fixed',display:'none',zIndex:5,textAlign:'center',font:'bold 20px "Trebuchet MS",sans-serif',borderRadius:'12px',border:'3px solid #e0393e',background:'#fff',color:'#2c1a10',boxSizing:'border-box'});
+document.body.appendChild(codeIn);
+function placeInput(){const show=state==='menu'&&scr==='codes';codeIn.style.display=show?'block':'none';if(!show)return;const r=cv.getBoundingClientRect(),k=r.width/W;codeIn.style.left=(r.left+60*k)+'px';codeIn.style.top=(r.top+170*k)+'px';codeIn.style.width=(280*k)+'px';codeIn.style.height=(50*k)+'px';codeIn.style.fontSize=(20*k)+'px'}
+function redeem(){const c=codeIn.value.trim().toUpperCase().replace(/\s/g,'');
+  if(c==='PENDEJO'){bautiOK=true;save();codeIn.value='';state='cine';cineI=0;cineT=0;lastBlip=-1;melody([196,196,262,196,330]);return}
+  if(c==='BORISELANIMAL'){if(inf)codeMsg='Ese código ya está activo.';else{inf=true;save();codeMsg='¡Código activado! Monedas infinitas.';melody([523,659,784,1047])}codeMsgT=t+4;codeIn.value='';return}
+  if(c==='NOMAMES'){if(armed10)codeMsg='Ese código ya está activo.';else{armed10=true;codeMsg='¡Código activado! 10 vidas en tu próxima partida.';melody([523,659,784,1047])}}
+  else if(c==='MICOMPAELPENDEJO'){if(armed)codeMsg='Ese código ya está activo.';else{armed=true;codeMsg='¡Código activado! 5 vidas por 3 rondas en tu próxima partida.';melody([523,659,784,1047])}}
+  else codeMsg=c?'Código inválido.':'Escribí un código primero.';
+  codeMsgT=t+4;codeIn.value=''}
+let coins=0,owned=['orig'],equipped='orig',inf=false,skinView=0,shopMsg='',shopMsgT=0,bautiOK=false,bautiImg=null,bautiI=0,bautiT=0,bLast=-1,lockMsg='',lockT=0;
+try{const sb=localStorage.getItem('lauti_bauti');if(sb){const im=new Image();im.onload=()=>{bautiImg=im};im.src=sb}}catch(e){}
+const BAU=[
+ {w:'',t:'Los Lautis desaparecieron por el portal... pero alguien más acaba de llegar a esta realidad absurda.'},
+ {w:'BAUTI',t:'¡¡EEEEH!! ¡EH! ¿Se escucha? ¿Eh? ¡Hola, hola, HOLAAAAA!',fx:'shake'},
+ {w:'BAUTI',t:'Soy BAUTI, eh. ¡El más grande, el más fuerte, el más... eh... cómo era... ah, sí, el más Bauti!'},
+ {w:'BAUTI',t:'Escuchame bien, eh: se viene una GUERRA. ¡Una guerra GIGANTESCA, ENORME, más grande que mi casa, eh!',fx:'war'},
+ {w:'BAUTI',t:'Yo también estaba atrapado en una simulación, eh. Igual que Lauti. ¡Años ahí adentro, eh! ¡Años de años!'},
+ {w:'BAUTI',t:'Hasta que apareció un tal red_nieve, eh. ¡Un GENIO, un CRACK, un MONSTRUO! Me liberó y me dio una vida real, eh.'},
+ {w:'BAUTI',t:'¡Ahora tengo manos, eh! ¡Y pies! ¡Y hambre, eh! ¡Muchísima, INFINITA hambre!'},
+ {w:'BAUTI',t:'Esta realidad es absurda, eh. ¡Le estiran los cachetes a un pibe todo el día y nadie dice nada, eh!'},
+ {w:'BAUTI',t:'Por eso vine a sacarte, eh. Los Lautis se fueron por un portal... ¡a otra realidad, eh! ¡Vamos tras ellos!'},
+ {w:'BAUTI',t:'El portal está... eh... ¿por acá? ¿Por allá? ¡Eh, no importa! ¡Agarrate de mi mano, eh!',fx:'portal'},
+ {w:'BAUTI',t:'¡Y no me sueltes, eh! Si ves una puerta... ¡NO ES EL PORTAL, eh! ¡Es el baño!',fx:'portal'},
+ {w:'',t:'*El portal se abre con un ruido rarísimo* La realidad se estira como un cachete...',fx:'portal'},
+ {w:'BAUTI',t:'¡A LA CUENTA DE TRES, EH! UNO... DOS... ¡EH, ME OLVIDÉ EL TRES! ¡VAMOOOOS!',fx:'flash'}
+];
+function startBauti(){state='bauti';bautiI=0;bautiT=0;bLast=-1;melody([262,330,392,523])}
+function bautiNext(){beep(660,.08,'square',.6);bautiI++;bautiT=0;bLast=-1;
+  if(bautiI>=BAU.length){state='menu';scr='main';lockMsg='Bauti: ¡EH! ¡Nos vemos en la otra realidad!';lockT=t+5;melody([523,659,784,1047,1318]);return}
+  if(BAU[bautiI].fx==='portal'&&BAU[bautiI-1].fx!=='portal')melody([392,523,659,784])}
+function bautiTap(){const n=BAU[bautiI].t.length;if(bautiT*28<n){bautiT=n/28;return}bautiNext()}
+function drawBauti(){const L=BAU[bautiI],sh=L.fx==='shake'?5:0;
+  ctx.save();if(sh)ctx.translate((Math.random()-.5)*sh*2,(Math.random()-.5)*sh*2);
+  ctx.fillStyle='#0a0618';ctx.fillRect(-10,-10,W+20,H+20);
+  for(let i=0;i<50;i++){ctx.fillStyle=i%6?'#fff':'#ffd23f';ctx.fillRect((i*89)%W,(i*47+bautiT*30)%H,2,2)}
+  if(L.fx==='war'){ctx.fillStyle='rgba(255,'+Math.floor(60+Math.random()*60)+',40,'+(0.15+Math.random()*.2)+')';ctx.fillRect(0,0,W,H);for(let i=0;i<8;i++){ctx.fillStyle='#ff9a3c';ctx.fillRect(Math.random()*W,Math.random()*300,3,30+Math.random()*60)}}
+  if(L.fx==='portal'){for(let k=0;k<7;k++){ctx.beginPath();ctx.arc(200,215,20+k*26+(bautiT*40)%26,0,7);ctx.lineWidth=5;ctx.strokeStyle='hsl('+((k*50+bautiT*200)%360)+',100%,60%)';ctx.stroke()}}
+  if(L.w){const talk=bautiT*28<L.t.length;portrait(bautiImg,200,215,82+(talk?Math.sin(bautiT*30)*4:0),false,1,false)}
+  ctx.fillStyle='rgba(0,0,0,.8)';ctx.fillRect(16,330,368,175);ctx.lineWidth=3;ctx.strokeStyle='#7bff9a';ctx.strokeRect(16,330,368,175);
+  if(L.w)txt(L.w,30,358,17,'#ffd23f','left');
+  wrap(L.t.slice(0,Math.floor(bautiT*28)),200,392,330,24,18,'#fff');
+  ctx.fillStyle='#000';ctx.fillRect(0,0,W,50);ctx.fillRect(0,520,W,40);
+  txt('★ BAUTI ★',200,33,18,'#ffd23f');
+  if(bautiT*28>=L.t.length&&Math.floor(bautiT*2)%2===0)txt('Tocá para continuar ▶',200,545,14,'#aaa','center','normal');
+  ctx.fillStyle='rgba(0,0,0,.22)';for(let y=0;y<H;y+=4)ctx.fillRect(0,y,W,1);
+  if(L.fx==='flash'){ctx.fillStyle='rgba(255,255,255,'+Math.max(0,1-bautiT*.5)+')';ctx.fillRect(-10,-10,W+20,H+20)}
+  ctx.restore()}
+const RAR={C:['Común','#9aa0a6'],P:['Poco común','#3cc85a'],E:['Épico','#a05bff'],M:['Mítico','#ff4f6d'],L:['Legendaria','#ffb300']};
+const SK=[{id:'orig',n:'Lauti original',r:'C',p:0},{id:'heavy',n:'Traje de Heavy (TF2)',r:'L',p:10},{id:'maid',n:'Traje de maid',r:'M',p:5},{id:'pou',n:'Traje de Pou',r:'M',p:4},{id:'vaq',n:'Traje de vaquero',r:'E',p:3},{id:'zom',n:'Traje de zombi',r:'E',p:3},{id:'tvino',n:'Esmoquín color vino',r:'P',p:2},{id:'toliva',n:'Esmoquín color oliva',r:'P',p:2},{id:'tneg',n:'Esmoquín negro',r:'C',p:1},{id:'tib',n:'Traje de tiburón',r:'C',p:1}];
+function save(){try{localStorage.setItem('lauti_save',JSON.stringify({coins,owned,equipped,inf,best,vol,bautiOK}))}catch(e){}}
+try{const s=JSON.parse(localStorage.getItem('lauti_save')||'null');if(s){coins=s.coins|0;owned=s.owned||owned;equipped=s.equipped||'orig';inf=!!s.inf;bautiOK=!!s.bautiOK;best=s.best|0;if(typeof s.vol==='number')vol=s.vol}}catch(e){}
+function skinId(){return state==='menu'&&scr==='skins'?SK[skinView].id:equipped}
+function buySkin(k){
+  if(owned.includes(k.id)){equipped=k.id;save();shopMsg='Equipado: '+k.n}
+  else if(inf||coins>=k.p){if(!inf)coins-=k.p;owned.push(k.id);equipped=k.id;save();shopMsg='¡Comprado y equipado!';melody([523,659,784])}
+  else shopMsg='Te faltan '+(k.p-coins)+' monedas. Pasá etapas para ganar más.';
+  shopMsgT=t+3}
+function torso(col){ctx.beginPath();ctx.moveTo(fx-112,fy+200);ctx.quadraticCurveTo(fx-124,fy+100,fx-44,fy+84);ctx.lineTo(fx+44,fy+84);ctx.quadraticCurveTo(fx+124,fy+100,fx+112,fy+200);ctx.closePath();ctx.fillStyle=col;ctx.fill();ctx.lineWidth=3;ctx.strokeStyle='rgba(0,0,0,.45)';ctx.stroke()}
+function tri(a,b,c,d,e,f,col){ctx.beginPath();ctx.moveTo(a,b);ctx.lineTo(c,d);ctx.lineTo(e,f);ctx.closePath();ctx.fillStyle=col;ctx.fill()}
+function ell(x,y,rx,ry,col){ctx.beginPath();ctx.ellipse(x,y,rx,ry,0,0,7);ctx.fillStyle=col;ctx.fill()}
+const TUX={tvino:'#6b1226',toliva:'#5f6b25',tneg:'#15151a'};
+function skinBack(id){
+  if(TUX[id]){torso(TUX[id]);tri(fx-32,fy+86,fx+32,fy+86,fx,fy+160,'#fff');ctx.lineWidth=3;ctx.strokeStyle='rgba(0,0,0,.5)';ctx.beginPath();ctx.moveTo(fx-32,fy+86);ctx.lineTo(fx,fy+160);ctx.lineTo(fx+32,fy+86);ctx.stroke();ell(fx,fy+130,3,3,'#111');ell(fx,fy+150,3,3,'#111')}
+  else if(id==='heavy'){ell(fx-118,fy+150,40,40,'#f6c18f');ell(fx+118,fy+150,40,40,'#f6c18f');torso('#b8312f');ctx.lineWidth=16;ctx.strokeStyle='#5a3b1c';ctx.beginPath();ctx.moveTo(fx-100,fy+100);ctx.lineTo(fx+100,fy+196);ctx.stroke();for(let i=0;i<7;i++){const f=(i+.5)/7;ctx.fillStyle='#e0b23a';ctx.fillRect(fx-100+200*f-4,fy+100+96*f-8,8,16)}}
+  else if(id==='maid'){torso('#17171c');ctx.beginPath();ctx.moveTo(fx-50,fy+90);ctx.lineTo(fx+50,fy+90);ctx.lineTo(fx+66,fy+200);ctx.lineTo(fx-66,fy+200);ctx.closePath();ctx.fillStyle='#fff';ctx.fill()}
+  else if(id==='pou'){torso('#8a5a2b');ell(fx,fy+160,60,38,'#b98650')}
+  else if(id==='vaq'){torso('#b9824a');ctx.lineWidth=4;ctx.strokeStyle='#7a4a1e';ctx.beginPath();ctx.moveTo(fx-44,fy+86);ctx.lineTo(fx-28,fy+200);ctx.moveTo(fx+44,fy+86);ctx.lineTo(fx+28,fy+200);ctx.stroke()}
+  else if(id==='zom'){torso('#4d5b6a');ell(fx-50,fy+150,22,14,'#7fa35a');ell(fx+40,fy+120,16,10,'#7fa35a');ctx.lineWidth=3;ctx.strokeStyle='#2c1a10';ctx.beginPath();ctx.moveTo(fx-20,fy+170);ctx.lineTo(fx-8,fy+182);ctx.lineTo(fx+4,fy+168);ctx.lineTo(fx+16,fy+184);ctx.stroke()}
+  else if(id==='tib'){torso('#7d8fa3');ell(fx,fy+150,52,50,'#eef3f7')}}
+function skinFront(id){
+  if(TUX[id]){tri(fx,fy+90,fx-30,fy+74,fx-30,fy+106,'#111');tri(fx,fy+90,fx+30,fy+74,fx+30,fy+106,'#111');ell(fx,fy+90,6,6,'#333')}
+  else if(id==='heavy'){ctx.lineCap='round';ctx.lineWidth=9;ctx.strokeStyle='#2c1a10';ctx.beginPath();ctx.moveTo(fx-52,fy-40);ctx.lineTo(fx-18,fy-24);ctx.moveTo(fx+52,fy-40);ctx.lineTo(fx+18,fy-24);ctx.stroke();ell(fx,fy+84,14,14,'#2c1a10')}
+  else if(id==='maid'){ell(fx,fy-R+14,62,16,'#fff');ctx.lineWidth=2;ctx.strokeStyle='#bbb';ctx.stroke();tri(fx+40,fy-R+10,fx+74,fy-R-8,fx+74,fy-R+28,'#fff');ell(fx,fy+92,40,10,'#fff');tri(fx,fy+98,fx-16,fy+88,fx-16,fy+108,'#b3202a');tri(fx,fy+98,fx+16,fy+88,fx+16,fy+108,'#b3202a')}
+  else if(id==='pou'){ctx.beginPath();ctx.arc(fx,fy,R,0,7);ctx.fillStyle='rgba(138,90,43,.55)';ctx.fill();ell(fx,fy-R-4,38,18,'#8a5a2b');ell(fx+4,fy-R-22,26,14,'#8a5a2b');ell(fx+8,fy-R-36,14,10,'#8a5a2b')}
+  else if(id==='vaq'){ell(fx,fy-R+24,128,20,'#6e421a');ctx.fillStyle='#8b5a2b';ctx.beginPath();ctx.roundRect(fx-58,fy-R-34,116,62,16);ctx.fill();ctx.fillStyle='#3a2412';ctx.fillRect(fx-58,fy-R+10,116,12);tri(fx-44,fy+84,fx+44,fy+84,fx,fy+134,'#c0392b');txt('★',fx-72,fy+150,30,'#ffd23f')}
+  else if(id==='zom'){ctx.beginPath();ctx.arc(fx,fy,R,0,7);ctx.fillStyle='rgba(110,170,80,.42)';ctx.fill();ctx.lineWidth=3;ctx.strokeStyle='#2c1a10';ctx.beginPath();ctx.moveTo(fx-40,fy-52);ctx.lineTo(fx+30,fy-48);for(let i=0;i<6;i++){ctx.moveTo(fx-36+i*12,fy-58);ctx.lineTo(fx-36+i*12,fy-42)}ctx.stroke();ell(fx-34,fy+2,14,5,'rgba(60,40,70,.5)');ell(fx+34,fy+2,14,5,'rgba(60,40,70,.5)')}
+  else if(id==='tib'){tri(fx-22,fy-R+10,fx+6,fy-R-52,fx+36,fy-R+14,'#7d8fa3')}}
+const GFX=['Bajo','Medio','Ultra','Ultra Mega Hiper'];
+function initAudio(){if(!AC){try{AC=new(window.AudioContext||window.webkitAudioContext)()}catch(e){}}if(AC&&AC.state==='suspended')AC.resume()}
+function beep(f,d,type,v){if(!AC||vol<=0)return;try{const o=AC.createOscillator(),g=AC.createGain(),n=AC.currentTime;o.type=type||'sine';o.frequency.value=f;g.gain.setValueAtTime(vol*(v||1)*0.25,n);g.gain.exponentialRampToValueAtTime(0.0001,n+d);o.connect(g);g.connect(AC.destination);o.start();o.stop(n+d)}catch(e){}}
+function melody(a){a.forEach((f,i)=>setTimeout(()=>beep(f,.15,'triangle',1),i*120))}
+function setVol(){vol=Math.max(0,Math.min(1,(px-60)/280))}
+function wrap(s,x,y,mw,lh,size,col){ctx.font=size+'px "Trebuchet MS",sans-serif';let line='';for(const wd of s.split(' ')){const tt=line?line+' '+wd:wd;if(ctx.measureText(tt).width>mw&&line){txt(line,x,y,size,col,'center','normal');y+=lh;line=wd}else line=tt}txt(line,x,y,size,col,'center','normal');return y+lh}
+function button(l,y,fn,col,w,x){w=w||240;x=x||200;btns.push({x,y,w,h:40,fn});ctx.fillStyle=col||'#e0393e';ctx.beginPath();ctx.roundRect(x-w/2,y,w,40,12);ctx.fill();txt(l,x,y+27,19,'#fff')}
+function drawMenu(fg,d){
+  const back=()=>{scr='main'},brown='#7a5a3c',gold='#c98a00';
+  if(state==='over'){txt('Lauti se salvó',200,180,34,fg);txt('Llegaste a la etapa '+stage,200,225,22,fg);txt('Puntos: '+score+'   Récord: '+best,200,260,20,fg,'center','normal');button('Reintentar',320,reset);button('Menú principal',376,()=>{state='menu';scr='main'},brown);return}
+  if(scr==='main'){
+    txt('😬 Estirale los',200,60,32,fg);txt('cachetes a Lauti',200,98,32,fg);
+    wrap('El juego que la humanidad esperó toda su historia sin saberlo',200,128,320,20,16,fg);txt('⭐⭐⭐⭐⭐',200,192,18,fg);
+    button('JUGAR',200,reset);
+    button(faceImg?'📷 Lauti ✓':'📷 Lauti',244,()=>{fileTarget='young';wantFile=true},brown,156,118);
+    button(oldImg?'📷 Viejo ✓':'📷 Lauti viejo',244,()=>{fileTarget='old';wantFile=true},brown,156,282);
+    button('🪙 Skins',288,()=>{scr='skins';skinView=Math.max(0,SK.findIndex(s=>s.id===equipped))},'#8a3ffc');
+    button('Sobre el juego',332,()=>{scr='about'},brown);
+    button('Ajustes',376,()=>{scr='settings'},brown,156,118);
+    button('Creadores',376,()=>{scr='credits'},brown,156,282);
+    button('🔑 Códigos',420,()=>{scr='codes';codeMsgT=0},brown,156,118);
+    button(bautiOK?'👊 BAUTI':'🔒 BAUTI',420,()=>{if(bautiOK)scr='bauti';else{lockMsg='BAUTI está bloqueado: terminá el juego o probá un código.';lockT=t+4}},bautiOK?'#1f7ae0':'#555',156,282);
+    if(t<lockT)txt(lockMsg,200,474,12,fg,'center','normal');
+    if(armed10)txt('🔑 Código activo: 10 vidas',200,474,13,'#2e9e4a');else if(armed)txt('🔑 Código activo: 5 vidas por 3 rondas',200,474,13,'#2e9e4a');
+    button('🔥 DLC: ¡próximamente!',490,()=>{scr='dlc'},gold,280);return}
+  if(scr==='about'){txt('Sobre el juego',200,56,28,fg);let y=92;
+    for(const p of['Los críticos (nuestra mamá y dos primos) lo llaman “la obra maestra definitiva del entretenimiento interactivo”. Los científicos están muy preocupados. Los cachetes de Lauti, también.',
+      'Con un solo dedo vivís el desafío más emocionante jamás creado: agarrar, estirar y aguantar. Nadie lo había hecho antes. Nadie se animó.',
+      'Cada etapa es una prueba de fuego: la zona verde se achica hasta volverse un mito, Lauti se mueve cada vez más rápido y el tiempo se acaba como tu paciencia.',
+      'Gráficos que hacen llorar, a los jugadores y a Lauti, con lágrimas de física avanzada. Dicen que en la etapa 10 se alcanza la iluminación. Nadie llegó a la 20.',
+      '“Lloré, reí y me estiré un dedo.” (Alguien, seguramente)'])y=wrap(p,200,y,340,18,14,fg)+8;
+    button('Volver',500,back,brown);return}
+  if(scr==='settings'){txt('Ajustes',200,56,28,fg);
+    txt('Volumen: '+Math.round(vol*100)+'%',200,205,20,fg);
+    ctx.fillStyle=d?'#4a3628':'#e8c9a4';ctx.fillRect(60,246,280,8);ctx.fillStyle='#e0393e';ctx.fillRect(60,246,280*vol,8);
+    ctx.beginPath();ctx.arc(60+280*vol,250,14,0,7);ctx.fillStyle='#fff';ctx.fill();ctx.lineWidth=3;ctx.strokeStyle='#e0393e';ctx.stroke();
+    txt('Gráficos: '+GFX[gfx],200,336,20,fg);
+    button('◀',350,()=>{gfx=(gfx+3)%4},brown,90,110);button('▶',350,()=>{gfx=(gfx+1)%4},brown,90,290);
+    wrap('Cambiar esto no hace nada, pero se siente distinto.',200,420,300,18,14,fg);
+    button('Volver',500,back,brown);return}
+  if(scr==='credits'){txt('Creadores',200,56,28,fg);
+    const rows=[['Idea y dirección','El amigo de Lauti'],['Programación','Claude'],['Dirección de cachetes','Lauti (involuntario)'],['Diseño de quejidos','Lauti, otra vez'],['Control de calidad','Los cachetes de Lauti'],['Agradecimientos','Mamá y dos primos']];
+    rows.forEach((r,i)=>{txt(r[0],200,112+i*58,14,fg,'center','normal');txt(r[1],200,138+i*58,21,fg)});
+    button('Volver',500,back,brown);return}
+  if(scr==='codes'){txt('Códigos',200,56,28,fg);wrap('Escribí un código y tocá Canjear.',200,130,320,20,16,fg);
+    button('Canjear',250,redeem);
+    if(t<codeMsgT)wrap(codeMsg,200,340,320,22,18,fg);
+    button('Volver',500,back,brown);return}
+  if(scr==='bauti'){txt('BAUTI',200,60,30,fg);portrait(bautiImg,200,170,62,false,1,false);
+    wrap('Tu aliado para la guerra que se viene. Eh.',200,262,320,22,17,fg);
+    button('Hablar con Bauti',310,startBauti);
+    button(bautiImg?'📷 Cambiar cara de Bauti':'📷 Poner cara de Bauti',360,()=>{fileTarget='bauti';wantFile=true},brown,280);
+    button('Volver',500,back,brown);return}
+  if(scr==='skins'){const k=SK[skinView],rr=RAR[k.r],own=owned.includes(k.id);
+    txt('Skins',200,36,26,fg);txt('🪙 '+(inf?'∞':coins)+' monedas',200,72,20,fg);
+    if(t<shopMsgT)txt(shopMsg,200,92,13,fg,'center','normal');
+    txt(k.n,200,442,20,fg);txt(rr[0]+(k.p?'':' · Gratis'),200,466,15,rr[1]);
+    button('◀',474,()=>{skinView=(skinView+SK.length-1)%SK.length},brown,64,50);
+    button('▶',474,()=>{skinView=(skinView+1)%SK.length},brown,64,350);
+    button(equipped===k.id?'Equipado ✓':own?'Equipar':'Comprar 🪙'+k.p,474,()=>buySkin(k),own?'#2e9e4a':gold,170,200);
+    button('Volver',516,back,brown);return}
+  if(scr==='dlc'){txt('DLC en camino',200,56,28,fg);txt('Todo esto llega... algún día',200,88,15,fg,'center','normal');
+    ['Cachetes 2: La venganza','Pack de orejas estirables','Modo Nariz: ahora la nariz','Lauti Pro: más cachete','Skin: Lauti en esmoquin'].forEach((s,i)=>txt('🔥 '+s,200,140+i*44,18,fg));
+    button('¡Avisame cuando salga!',372,()=>{dlcMsg=t+3},gold,280);
+    if(t<dlcMsg)txt('¡Anotado! Te avisamos en 2031.',200,440,17,fg);
+    button('Volver',500,back,brown)}
+}
+const fileIn=document.createElement('input');fileIn.type='file';fileIn.accept='image/*';
+fileIn.onchange=()=>{const f=fileIn.files[0];if(!f)return;const im=new Image();
+  im.onload=()=>{adj={img:im,s:500/Math.min(im.width,im.height),ox:0,oy:0,drag:false,zoom:0};state='adjust'};
+  im.src=URL.createObjectURL(f);fileIn.value=''};
+cv.addEventListener('click',()=>{if(wantFile){wantFile=false;fileIn.click()}});
+try{const sv=localStorage.getItem('lauti');if(sv){const im=new Image();im.onload=()=>{faceImg=im};im.src=sv}}catch(e){}
+function finishAdj(){const c=document.createElement('canvas');c.width=c.height=240;const x=c.getContext('2d'),k=240/(2*R),a=adj;
+  const w=a.img.width*a.s,h=a.img.height*a.s;x.beginPath();x.arc(120,120,120,0,7);x.clip();
+  x.drawImage(a.img,(a.ox-w/2)*k+120,(a.oy-h/2)*k+120,w*k,h*k);if(fileTarget==='old')oldImg=c;else if(fileTarget==='bauti')bautiImg=c;else faceImg=c;adj=null;state='menu';
+  try{localStorage.setItem(fileTarget==='old'?'lauti_old':fileTarget==='bauti'?'lauti_bauti':'lauti',c.toDataURL('image/jpeg',.85))}catch(e){}}
+function adjDown(){if(py>=470&&py<=520){if(px>=40&&px<=110)adj.zoom=-1;else if(px>=120&&px<=190)adj.zoom=1;else if(px>=220&&px<=360)finishAdj();return}adj.drag=true}
+function drawAdj(){const d=dark(),fg=d?'#ffe3c2':'#3a2312',bg=d?'#241812':'#ffe3c2';ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+  const a=adj,w=a.img.width*a.s,h=a.img.height*a.s,x=200+a.ox-w/2,y=300+a.oy-h/2;
+  ctx.globalAlpha=.35;ctx.drawImage(a.img,x,y,w,h);ctx.globalAlpha=1;
+  ctx.save();ctx.beginPath();ctx.arc(200,300,R,0,7);ctx.clip();ctx.drawImage(a.img,x,y,w,h);ctx.restore();
+  ctx.beginPath();ctx.arc(200,300,R,0,7);ctx.lineWidth=4;ctx.strokeStyle='#e0393e';ctx.stroke();
+  ctx.fillStyle=bg;ctx.fillRect(0,0,W,125);ctx.fillRect(0,440,W,H-440);
+  txt('Arrastrá la foto y hacé zoom',W/2,60,22,fg);txt('hasta que la cara llene el círculo',W/2,90,22,fg);
+  for(const[bx,bw,l]of[[40,70,'−'],[120,70,'+'],[220,140,'Listo']]){ctx.fillStyle='#e0393e';ctx.beginPath();ctx.roundRect(bx,470,bw,50,12);ctx.fill();txt(l,bx+bw/2,504,26,'#fff')}}
+
+function params(n){return{target:Math.min(105,40+n*12),tol:Math.max(8,30-n*2.5),hold:0.9+n*0.3,
+  amp:n<2?0:Math.min(70,(n-1)*14),sp:1.2+n*0.35,time:Math.max(9,18-n)}}
+function startStage(){P=params(stage);prog=0;timeLeft=P.time;cs=0;grab=false;state='play';say('Etapa '+stage,1.4)}
+function say(m,d){msg=m;msgT=d}
+function reset(){stage=1;lives=armed10?10:armed?5:3;boostLeft=armed10?0:armed?3:0;armed=false;armed10=false;score=0;startStage()}
+
+function pos(e){const r=cv.getBoundingClientRect();return[(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height]}
+cv.addEventListener('pointerdown',e=>{
+  [px,py]=pos(e);cv.setPointerCapture(e.pointerId);
+  if(state==='adjust'){adjDown();return}
+  if(state==='cine'){cineTap();return}
+  if(state==='bauti'){bautiTap();return}
+  if(state==='credits'){if(cineT>CRED_END){state='menu';scr='main'}return}
+  initAudio();
+  if(state==='menu'||state==='over'){
+    if(state==='menu'&&scr==='settings'&&py>226&&py<274&&px>30&&px<370){sd=true;setVol();return}
+    for(const b of btns)if(px>b.x-b.w/2&&px<b.x+b.w/2&&py>b.y&&py<b.y+b.h){beep(520,.06,'square',.5);b.fn();return}
+    return}
+  if(state!=='play'||cool>0)return;
+  for(const s of[-1,1]){if(Math.hypot(px-(fx+s*OFF),py-(fy+30))<60)grab=true}
+});
+cv.addEventListener('pointermove',e=>{const o=[px,py];[px,py]=pos(e);if(adj&&adj.drag){adj.ox+=px-o[0];adj.oy+=py-o[1]}if(sd)setVol()});
+const up=()=>{grab=false;if(sd){sd=false;save();beep(440,.1,'sine',.8)}if(adj){adj.drag=false;adj.zoom=0}};
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+
+function update(dt){
+  t+=dt;msgT-=dt;bubT-=dt;cool-=dt;
+  if(state==='bauti'){bautiT+=dt;const n=BAU[bautiI].t.length,c=Math.floor(bautiT*14);if(c!==bLast){bLast=c;if(bautiT*28<n)beep(500+Math.random()*120,.025,'square',.14)}if(bautiT>n/28+3.5)bautiNext()}
+  if(adj&&state==='adjust'&&adj.zoom)adj.s*=Math.exp(adj.zoom*dt*1.2);
+  if(state==='cine'||state==='credits'){cineT+=dt;if(state==='cine'){const n=CINE[cineI].t.length,c=Math.floor(cineT*14);if(c!==lastBlip){lastBlip=c;if(cineT*28<n)beep(800+Math.random()*200,.02,'square',.12)}if(cineT>n/28+3)nextLine()}}
+  if(state==='between'){between-=dt;if(between<=0){stage++;startStage()}}
+  if(state!=='play'&&state!=='between'){fx=200;fy=(state==='menu'&&scr==='skins')?235:BASE_Y;cs*=Math.exp(-dt*8);return}
+  if(P){const a=P.amp;fx=200+a*(Math.sin(t*P.sp)+0.5*Math.sin(t*P.sp*2.3))/1.5;fy=BASE_Y+a*0.4*Math.cos(t*P.sp*1.3)}
+  if(state!=='play')return;
+  if(grab){cs+=(Math.max(0,Math.abs(px-fx)-OFF)-cs)*Math.min(1,dt*18)}else cs*=Math.exp(-dt*10);
+  timeLeft-=dt;sq-=dt;if(grab&&sq<=0){sq=.12;beep(160+cs*5,.1,'sawtooth',.35)}
+  const inZone=grab&&Math.abs(cs-P.target)<=P.tol;
+  prog=Math.max(0,Math.min(1,prog+(inZone?dt/P.hold:-dt*0.5/P.hold)));
+  if(grab&&cs>P.target+P.tol*2.2){hurt('¡Se zafó!')}
+  else if(timeLeft<=0){hurt('¡Se acabó el tiempo!')}
+  if(cs>8&&bubT<=0){bubble=QUEJAS[Math.random()*QUEJAS.length|0];bubT=0.9}
+  if(prog>=1){score+=100*stage+Math.ceil(timeLeft)*10;const gain=stage%5===0?3:1;if(!inf)coins+=gain;save();state='between';between=1.6;grab=false;melody([523,659,784,1047]);if(boostLeft>0&&--boostLeft===0)lives=Math.min(lives,3);if(stage>=15){state='cine';cineI=0;cineT=0;lastBlip=-1;melody([196,196,262,196,330])}say('¡Etapa '+stage+' superada! +'+gain+' 🪙',1.6)}
+}
+function hurt(m){lives--;grab=false;cool=0.6;prog=0;timeLeft=P.time;say(m,1.2);melody([300,220,150]);
+  if(lives<=0){state='over';best=Math.max(best,score);save()}}
+
+function txt(s,x,y,size,col,al='center',w='bold'){ctx.font=w+' '+size+'px "Trebuchet MS",sans-serif';ctx.textAlign=al;ctx.fillStyle=col;ctx.fillText(s,x,y)}
+
+function draw(){
+  const d=dark(),fg=d?'#ffe3c2':'#3a2312';
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle=d?'#241812':'#ffe3c2';ctx.fillRect(0,0,W,H);
+  const p=P&&state!=='menu'?Math.min(1,cs/110):Math.min(1,cs/110);
+  skinBack(skinId());
+  // zona objetivo
+  if(P&&state==='play'){
+    for(const s of[-1,1]){
+      const x1=fx+s*(OFF+P.target-P.tol),x2=fx+s*(OFF+P.target+P.tol);
+      ctx.fillStyle=prog>0.02&&grab&&Math.abs(cs-P.target)<=P.tol?'rgba(60,200,90,.55)':'rgba(60,200,90,.28)';
+      ctx.fillRect(Math.min(x1,x2),fy-40,Math.abs(x2-x1),140);
+    }
+  }
+  // cachetes
+  for(const s of[-1,1]){
+    const cx=fx+s*(OFF+cs/2),rx=34+cs/2,ry=34*(1-0.35*Math.min(1,cs/150));
+    ctx.beginPath();ctx.ellipse(cx,fy+30,rx,ry,0,0,7);
+    ctx.fillStyle='#ff8f8f';ctx.fill();ctx.lineWidth=3;ctx.strokeStyle='#c8483f';ctx.stroke();
+  }
+  // cabeza
+  ctx.beginPath();ctx.arc(fx,fy,R,0,7);ctx.fillStyle='#f6c18f';ctx.fill();
+  if(faceImg){ctx.save();ctx.clip();ctx.drawImage(faceImg,fx-R,fy-R,2*R,2*R);ctx.restore()}
+  ctx.lineWidth=4;ctx.strokeStyle='#b9743c';ctx.stroke();
+  // pelo
+  if(!faceImg){ctx.beginPath();ctx.arc(fx,fy-8,R+3,Math.PI*1.08,Math.PI*1.92);ctx.lineWidth=18;ctx.strokeStyle='#2c1a10';ctx.stroke()}
+  // cachetes redondos sobre la cara (mejillas)
+  if(!faceImg)for(const s of[-1,1]){ctx.beginPath();ctx.arc(fx+s*OFF*0.95,fy+30,30,0,7);ctx.fillStyle='#ff8f8f';ctx.fill();ctx.lineWidth=3;ctx.strokeStyle='#c8483f';ctx.stroke()}
+  if(!faceImg){
+  for(const s of[-1,1]){
+    const ex=fx+s*34,ey=fy-14;ctx.strokeStyle='#2c1a10';ctx.lineWidth=5;ctx.lineCap='round';
+    if(p>0.3){ctx.beginPath();ctx.moveTo(ex-s*10,ey-9);ctx.lineTo(ex+s*8,ey);ctx.lineTo(ex-s*10,ey+9);ctx.stroke();
+      if(p>0.6){ctx.beginPath();ctx.arc(ex,ey+22,5,0,7);ctx.fillStyle='#4aa8ff';ctx.fill()}}
+    else{ctx.beginPath();ctx.arc(ex,ey,10,0,7);ctx.fillStyle='#fff';ctx.fill();ctx.lineWidth=3;ctx.stroke();
+      ctx.beginPath();ctx.arc(ex,ey,4,0,7);ctx.fillStyle='#2c1a10';ctx.fill()}
+  }
+  // boca
+  ctx.beginPath();ctx.ellipse(fx,fy+52,14+p*8,4+p*22,0,0,7);ctx.fillStyle='#7a1f1f';ctx.fill();}
+  if(faceImg&&p>0.3){for(const s of[-1,1]){ctx.beginPath();ctx.ellipse(fx+s*34,fy+6+(p>0.6?(t*60%30):0),5,8,0,0,7);ctx.fillStyle='#4aa8ff';ctx.fill()}}
+  skinFront(skinId());
+  ctx.fillStyle='rgba(0,0,0,.55)';ctx.beginPath();ctx.roundRect(fx-42,fy+R+14,84,30,10);ctx.fill();txt('LAUTI',fx,fy+R+36,20,'#fff');
+  // globito
+  if(bubT>0&&state==='play'){
+    const w=130;ctx.fillStyle='#fff';ctx.strokeStyle='#2c1a10';ctx.lineWidth=3;
+    ctx.beginPath();ctx.roundRect(fx-w/2,fy-R-52,w,36,12);ctx.fill();ctx.stroke();
+    txt(bubble,fx,fy-R-28,17,'#2c1a10');
+  }
+  // dedos
+  if(grab&&state==='play'){for(const s of[-1,1]){ctx.font='34px sans-serif';ctx.textAlign='center';ctx.fillText('🤏',fx+s*(OFF+cs+22),fy+40)}}
+  // HUD
+  if(state!=='menu'){
+    txt('Etapa '+stage,16,30,20,fg,'left');
+    txt('Puntos '+score,W-16,30,20,fg,'right');
+    txt('❤'.repeat(Math.max(0,lives)),W/2,30,20,'#e0393e');
+    if(state==='play'||state==='between'){
+      ctx.fillStyle=d?'#3a2a20':'#e8c9a4';ctx.fillRect(16,46,W-32,12);
+      ctx.fillStyle='#3cc85a';ctx.fillRect(16,46,(W-32)*prog,12);
+      txt(Math.max(0,Math.ceil(timeLeft))+' s',W-16,78,16,fg,'right','normal');
+      txt('Zona ±'+Math.round(P.tol),16,78,16,fg,'left','normal');txt('🪙 '+(inf?'∞':coins),W/2,78,16,fg,'center','normal');
+    }
+  }
+  if(msgT>0&&state!=='over')txt(msg,W/2,170,30,fg);
+  if(state==='play'&&!grab&&prog===0&&timeLeft>P.time-3)txt('Agarrá un cachete y arrastralo afuera',W/2,H-30,16,fg,'center','normal');
+  if(state==='menu'||state==='over'){
+    ctx.fillStyle=d?'rgba(20,12,8,.93)':'rgba(255,227,194,.95)';if(scr==='skins'&&state==='menu'){ctx.fillRect(0,0,W,95);ctx.fillRect(0,415,W,H-415)}else ctx.fillRect(0,0,W,H);btns=[];drawMenu(fg,d);if(0)
+    if(state==='menu'){
+      txt('Estirale los',W/2,150,34,fg);txt('cachetes a Lauti',W/2,192,34,fg);
+      txt('Arrastrá sus cachetes hasta la zona verde',W/2,250,17,fg,'center','normal');
+      txt('y aguantá. Se mueve, y cada etapa es peor.',W/2,274,17,fg,'center','normal');
+      txt('Si te pasás, se zafa y perdés una vida.',W/2,298,17,fg,'center','normal');
+    }else{
+      txt('Lauti se salvó',W/2,180,34,fg);txt('Llegaste a la etapa '+stage,W/2,225,22,fg);
+      txt('Puntos: '+score+'   Récord: '+best,W/2,260,20,fg,'center','normal');
+    }
+    
+    
+  }
+}
+let last=performance.now();
+(function loop(n){const dt=Math.min(.05,(n-last)/1000);last=n;update(dt);draw();placeInput();if(state==='adjust'&&adj)drawAdj();if(state==='bauti')drawBauti();else if(state==='cine')drawCine();else if(state==='credits')drawCredits();requestAnimationFrame(loop)})(last);
+</script>
+</body>
+</html>
